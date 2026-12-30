@@ -53,6 +53,17 @@ test('order can be changed and new rows go last', async () => {
   assert.equal((await (await call('/api/banners')).json()).at(-1).id, made.id)
 })
 
+test('a slide needs a desktop image; copy and the mobile image are optional', async () => {
+  const slide = { placement: 'home', title: '', body: '', image: '/uploads/range.png', imageAlt: '', ctaLabel: '', ctaHref: '', published: true }
+  const res = await call('/api/banners', 'POST', { ...slide, image: '' })
+  assert.deepEqual([res.status, (await res.json()).fields.image], [400, 'Add a desktop image'])
+  const made = await (await call('/api/banners', 'POST', slide)).json()
+  assert.equal(made.mobileImage, '')
+  assert.equal((await (await call(`/api/banners/${made.id}`, 'PUT', { ...slide, mobileImage: '/uploads/logo.png' })).json()).mobileImage, '/uploads/logo.png')
+  assert.equal((await (await call(`/api/banners/${made.id}`, 'PUT', slide)).json()).mobileImage, '/uploads/logo.png', 'left alone when not sent')
+  assert.equal((await call(`/api/banners/${made.id}`, 'PUT', { ...slide, mobileImage: 'https://evil.test/a.png' })).status, 400)
+})
+
 test('bad input is refused', async () => {
   const [{ id, ...b }] = await (await call('/api/banners')).json()
   for (const bad of [{ ctaHref: 'javascript:alert(1)' }, { ctaHref: '//evil.test' }, { image: 'https://evil.test/a.png' }, { placement: 'nope' }])

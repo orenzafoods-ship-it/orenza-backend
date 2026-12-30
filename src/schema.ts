@@ -8,14 +8,15 @@ export const placements = ['home', 'story', 'enquiry', 'about', 'export', 'produ
 
 export const bannerSchema = z.object({
   placement: z.enum(placements),
-  title: line().min(1, 'Add a title'),
+  title: line(), // empty on slides added in the admin; the site then uses heroTitle and heroBody
   body: text,
-  image,
+  image, // shown on desktop, and on phones when there is no mobileImage
+  mobileImage: image.optional(),
   imageAlt: line(),
   ctaLabel: line(60),
   ctaHref: line(500).regex(/^(|whatsapp|\/(?!\/)\S*|https:\/\/\S+)$/, 'Use "whatsapp", a page such as /products, or an https:// link'),
   published: z.boolean(),
-})
+}).refine((b) => b.placement !== 'home' || b.image, { path: ['image'], message: 'Add a desktop image' })
 
 export const productSchema = z.object({
   name: line().min(1, 'Add a name'),
@@ -43,6 +44,8 @@ export const siteText = {
   footerText: 'Frozen samosa leaves, frozen konafah dough and roasted kunafa dough.',
   seoTitle: 'Orenza | Samosa leaves, konafah and kunafa dough',
   seoDescription: 'Orenza by Wellness Foods: frozen samosa leaves, frozen konafah dough and roasted kunafa dough. Enquire on WhatsApp.',
+  heroTitle: 'The dough is done. Start with the filling.',
+  heroBody: 'Frozen samosa leaves, frozen konafah dough and roasted kunafa dough. Packed by Wellness Foods for kitchens, distributors and importers.',
   navHome: 'Home',
   navProducts: 'Products',
   navAbout: 'About',
@@ -74,7 +77,7 @@ export const siteText = {
 /** Settings the admin can edit. Its forms are generated from this list. */
 export const settingFields: Field[] = [
   ...group('Contact & WhatsApp', [
-    ['whatsapp', 'WhatsApp number', 'line', '', 'Leave empty to use the number in frontend/.env. Otherwise include the country code, for example +91 98765 43210'],
+    ['whatsapp', 'WhatsApp number', 'line', '', 'Leave empty to use the number the site was set up with. Otherwise include the country code, for example +91 98765 43210'],
     ['phone', 'Phone', 'line', ''],
     ['email', 'Email', 'line', ''],
     ['address', 'Address', 'text', ''],

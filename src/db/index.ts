@@ -70,6 +70,8 @@ const migrations = [
     set.run('/uploads/range.png', seedRangeSlide.imageAlt, 'enquiry')
     set.run('/uploads/kunafa-dish.jpg', 'Golden baked kunafa topped with chopped pistachios', 'export')
   },
+  // Slides can have a separate picture for phones.
+  () => db.exec("ALTER TABLE banners ADD COLUMN mobileImage TEXT NOT NULL DEFAULT ''"),
 ]
 const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
 if (version < migrations.length) {
