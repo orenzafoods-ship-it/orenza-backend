@@ -6,17 +6,21 @@ const image = line(500).regex(/^(|\/uploads\/[\w.-]+|https:\/\/res\.cloudinary\.
 
 export const placements = ['home', 'story', 'enquiry', 'about', 'export', 'products', 'contact'] as const
 
+/** Only placement and published are required. Text that is not sent is left as it was, or empty on a new banner. */
 export const bannerSchema = z.object({
   placement: z.enum(placements),
-  title: line(), // empty on slides added in the admin; the site then uses heroTitle and heroBody
-  body: text,
-  image, // shown on desktop, and on phones when there is no mobileImage
+  title: line().optional(), // when empty, the slider uses heroTitle and heroBody
+  body: text.optional(),
+  desktopImage: image.optional(),
+  image: image.optional(), // older name for desktopImage, and the name of its database column
   mobileImage: image.optional(),
-  imageAlt: line(),
-  ctaLabel: line(60),
-  ctaHref: line(500).regex(/^(|whatsapp|\/(?!\/)\S*|https:\/\/\S+)$/, 'Use "whatsapp", a page such as /products, or an https:// link'),
+  imageAlt: line().optional(),
+  ctaLabel: line(60).optional(),
+  ctaHref: line(500).regex(/^(|whatsapp|\/(?!\/)\S*|https:\/\/\S+)$/, 'Use "whatsapp", a page such as /products, or an https:// link').optional(),
   published: z.boolean(),
-}).refine((b) => b.placement !== 'home' || b.image, { path: ['image'], message: 'Add a desktop image' })
+}).transform(({ desktopImage, ...b }) => (desktopImage === undefined ? b : { ...b, image: desktopImage }))
+  .refine((b) => b.placement !== 'home' || b.image || b.mobileImage, { path: ['desktopImage'], message: 'Add a desktop or mobile image' })
+export const bannerDefaults = { title: '', body: '', image: '', mobileImage: '', imageAlt: '', ctaLabel: '', ctaHref: '' }
 
 export const productSchema = z.object({
   name: line().min(1, 'Add a name'),

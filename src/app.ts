@@ -16,6 +16,8 @@ app.use((_req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff')
   next()
 })
+// For Render's health check. It touches nothing else, so it answers as soon as the server is up.
+app.get('/api/health', (_req, res) => void res.set('Cache-Control', 'no-store').json({ ok: true }))
 app.use(express.json({ limit: '200kb' }))
 
 app.use('/uploads', express.static(uploadsDir, { immutable: true, maxAge: '1y', index: false }))
@@ -31,7 +33,7 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
     const fields = Object.fromEntries(err.issues.map((i) => [i.path.join('.') || i.code, i.message]))
     return void res.status(400).json({ error: 'Some fields need attention', fields })
   }
-  if (err instanceof multer.MulterError) return void res.status(400).json({ error: err.message })
+  if (err instanceof multer.MulterError) return void res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Images can be up to 8 MB' : err.message })
   if (err.status >= 400 && err.status < 500) return void res.status(err.status).json({ error: err.message })
   console.error(err)
   res.status(500).json({ error: 'Something went wrong on the server' })

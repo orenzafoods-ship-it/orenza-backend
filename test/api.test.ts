@@ -53,15 +53,22 @@ test('order can be changed and new rows go last', async () => {
   assert.equal((await (await call('/api/banners')).json()).at(-1).id, made.id)
 })
 
-test('a slide needs a desktop image; copy and the mobile image are optional', async () => {
-  const slide = { placement: 'home', title: '', body: '', image: '/uploads/range.png', imageAlt: '', ctaLabel: '', ctaHref: '', published: true }
-  const res = await call('/api/banners', 'POST', { ...slide, image: '' })
-  assert.deepEqual([res.status, (await res.json()).fields.image], [400, 'Add a desktop image'])
-  const made = await (await call('/api/banners', 'POST', slide)).json()
-  assert.equal(made.mobileImage, '')
-  assert.equal((await (await call(`/api/banners/${made.id}`, 'PUT', { ...slide, mobileImage: '/uploads/logo.png' })).json()).mobileImage, '/uploads/logo.png')
-  assert.equal((await (await call(`/api/banners/${made.id}`, 'PUT', slide)).json()).mobileImage, '/uploads/logo.png', 'left alone when not sent')
-  assert.equal((await call(`/api/banners/${made.id}`, 'PUT', { ...slide, mobileImage: 'https://evil.test/a.png' })).status, 400)
+test('slides: either image is enough, text is optional, and the old field name still works', async () => {
+  const send = async (path: string, method: string, body: object) => { const r = await call(path, method, body); return [r.status, await r.json()] }
+  const slide = { placement: 'home', published: true }
+  const [none, err] = await send('/api/banners', 'POST', slide)
+  assert.deepEqual([none, err.fields.desktopImage], [400, 'Add a desktop or mobile image'])
+  const [made, a] = await send('/api/banners', 'POST', { ...slide, mobileImage: '/uploads/logo.png' })
+  assert.deepEqual([made, a.desktopImage, a.image, a.mobileImage, a.title], [201, '', '', '/uploads/logo.png', ''])
+  const url = `/api/banners/${a.id}`
+  const [, b] = await send(url, 'PUT', { ...slide, title: 'Kept', image: '/uploads/range.png' })
+  assert.deepEqual([b.desktopImage, b.mobileImage], ['/uploads/range.png', '/uploads/logo.png'], 'old name')
+  // The admin sends back everything it was given, so both names arrive and the new one has to win.
+  const { id, ...rest } = b
+  const [, c] = await send(url, 'PUT', { ...rest, title: undefined, desktopImage: '/uploads/kunafa-pack.png' })
+  assert.deepEqual([c.desktopImage, c.image, c.title], ['/uploads/kunafa-pack.png', '/uploads/kunafa-pack.png', 'Kept'])
+  assert.equal((await call(url, 'PUT', { ...slide, desktopImage: 'https://evil.test/a.png' })).status, 400)
+  assert.deepEqual(await (await fetch(`${base}/api/health`)).json(), { ok: true })
 })
 
 test('bad input is refused', async () => {
@@ -77,6 +84,13 @@ test('uploads are checked by content', async () => {
   assert.equal((await upload(new TextEncoder().encode('<svg onload=alert(1)>'))).status, 400)
   const good = await upload(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
   assert.equal(good.status, 201)
+  const text = (t: string) => new TextEncoder().encode(t)
+  assert.match((await (await upload(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).json()).url, /^\/uploads\/[\w-]+\.jpg$/)
+  assert.match((await (await upload(text('RIFF0000WEBPVP8 '))).json()).url, /^\/uploads\/[\w-]+\.webp$/)
+  const jpg = (size: number) => { const b = new Uint8Array(size); b.set([0xff, 0xd8, 0xff]); return b }
+  assert.equal((await upload(jpg(8 * 1024 * 1024))).status, 201)
+  const big = await upload(jpg(8 * 1024 * 1024 + 1))
+  assert.deepEqual([big.status, (await big.json()).error], [400, 'Images can be up to 8 MB'])
   assert.equal((await fetch(base + (await good.json()).url)).status, 200)
 })
 
