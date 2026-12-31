@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler } from 'express'
 import multer from 'multer'
 import { ZodError } from 'zod'
 import { requireAuth } from './middleware/auth.ts'
+import { cors } from './middleware/cors.ts'
 import { seedDir, storeImage, upload, uploadsDir } from './middleware/upload.ts'
 import auth from './routes/auth.ts'
 import banners from './routes/banners.ts'
@@ -15,6 +16,7 @@ app.use((_req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff')
   next()
 })
+app.use('/api', cors)
 // For Render's health check. It touches nothing else, so it answers as soon as the server is up.
 app.get('/api/health', (_req, res) => void res.set('Cache-Control', 'no-store').json({ ok: true }))
 app.use(express.json({ limit: '200kb' }))
