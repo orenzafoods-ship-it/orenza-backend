@@ -1,44 +1,57 @@
 import { Router } from 'express'
+import type { Model } from 'mongoose'
 import { z } from 'zod'
-import { db, insert, transaction, type Row } from '../db/index.ts'
 import { requireAuth } from '../middleware/auth.ts'
 
-const booleans = new Set(['published', 'featured'])
-const fromRow = (row: Row) => ({
-  ...Object.fromEntries(Object.entries(row).map(([k, v]) => [k, booleans.has(k) ? v === 1 : v])),
-  ...('mobileImage' in row && { desktopImage: row.image }),
-})
-const toRow = (data: object) => Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === 'boolean' ? Number(v) : v])) as Row
+type Row = Record<string, unknown>
+const isDuplicate = (err: unknown) => (err as { code?: number }).code === 11000
 
-/** Public list of published rows, plus signed-in list (?all=1), create, replace and delete. */
-export function crud(table: 'banners' | 'products', schema: z.ZodType<object>, defaults: Row = {}) {
+/**
+ * Public list of published rows, plus signed-in list (?all=1), create, replace and delete.
+ * `fields` lists what the API returns, in order, as [API name, database name].
+ */
+export function crud(collection: Model<any>, schema: z.ZodType<object>, fields: [api: string, db: string][], defaults: Row = {}) {
   const router = Router()
-  const list = (where: string) => db.prepare(`SELECT * FROM ${table} ${where} ORDER BY sort, id`).all().map((r) => fromRow(r as Row))
-  const nextSort = () => db.prepare(`SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM ${table}`).get()!.n as number
+  const dbName = Object.fromEntries(fields)
+  const { sort, published } = dbName
+  const toRow = (data: object) => Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined).map(([k, v]) => [dbName[k], v]))
+  const fromRow = (row: Row) => Object.fromEntries(fields.map(([api, db]) => [api, row[db]]))
+  const list = async (where: Row) => (await collection.find(where).sort({ [sort]: 1, _id: 1 }).lean<Row[]>()).map(fromRow)
+  const highest = async (field: string) => (await collection.findOne().sort({ [field]: -1 }).lean<Row>())?.[field] as number | undefined
+  const idOf = (param: unknown) => (/^\d{1,15}$/.test(String(param)) ? Number(param) : -1) // -1 matches nothing
+
+  async function create(row: Row, tries = 5): Promise<Row> {
+    try {
+      const made = await collection.create({ ...row, _id: ((await highest('_id')) ?? 0) + 1, [sort]: ((await highest(sort)) ?? -1) + 1 })
+      return made.toObject()
+    } catch (err) {
+      if (tries > 1 && isDuplicate(err)) return create(row, tries - 1) // another create took that id
+      throw err
+    }
+  }
 
   router.get('/', (req, res, next) => {
-    if (!req.query.all) return void res.json(list('WHERE published = 1'))
-    requireAuth(req, res, (err) => (err ? next(err) : res.json(list(''))))
+    if (!req.query.all) return list({ [published]: true }).then((rows) => void res.json(rows))
+    requireAuth(req, res, (err) => (err ? next(err) : list({}).then((rows) => res.json(rows), next)))
   })
-  router.post('/', requireAuth, (req, res) => {
-    res.status(201).json(fromRow(insert(table, { ...defaults, ...toRow(schema.parse(req.body)), sort: nextSort() })))
+  router.post('/', requireAuth, async (req, res) => {
+    res.status(201).json(fromRow(await create(toRow({ ...defaults, ...schema.parse(req.body) }))))
   })
   // Body: every id in its new order.
-  router.put('/order', requireAuth, (req, res) => {
+  router.put('/order', requireAuth, async (req, res) => {
     const ids = z.array(z.number().int()).max(1000).parse(req.body)
-    const save = db.prepare(`UPDATE ${table} SET sort = ? WHERE id = ?`)
-    transaction(() => ids.forEach((id, i) => save.run(i, id)))
-    res.json(list(''))
+    // Not a transaction, which a standalone local MongoDB lacks. If it is cut short, saving the order again fixes it.
+    if (ids.length) await collection.bulkWrite(ids.map((_id, i) => ({ updateOne: { filter: { _id }, update: { $set: { [sort]: i } } } })))
+    res.json(await list({}))
   })
-  router.put('/:id', requireAuth, (req, res) => {
+  router.put('/:id', requireAuth, async (req, res) => {
     const data = toRow(schema.parse(req.body))
-    const set = Object.keys(data).map((k) => `${k} = ?`).join(', ')
-    const row = db.prepare(`UPDATE ${table} SET ${set} WHERE id = ? RETURNING *`).get(...Object.values(data), String(req.params.id))
+    const row = await collection.findByIdAndUpdate(idOf(req.params.id), { $set: data }, { returnDocument: 'after', runValidators: true }).lean<Row>()
     if (!row) return void res.status(404).json({ error: 'It no longer exists' })
-    res.json(fromRow(row as Row))
+    res.json(fromRow(row))
   })
-  router.delete('/:id', requireAuth, (req, res) => {
-    db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(String(req.params.id))
+  router.delete('/:id', requireAuth, async (req, res) => {
+    await collection.deleteOne({ _id: idOf(req.params.id) })
     res.status(204).end()
   })
   return router

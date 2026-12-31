@@ -1,9 +1,8 @@
 import express, { type ErrorRequestHandler } from 'express'
 import multer from 'multer'
 import { ZodError } from 'zod'
-import { uploadsDir } from './db/index.ts'
 import { requireAuth } from './middleware/auth.ts'
-import { upload, storeImage } from './middleware/upload.ts'
+import { seedDir, storeImage, upload, uploadsDir } from './middleware/upload.ts'
 import auth from './routes/auth.ts'
 import banners from './routes/banners.ts'
 import products from './routes/products.ts'
@@ -20,7 +19,7 @@ app.use((_req, res, next) => {
 app.get('/api/health', (_req, res) => void res.set('Cache-Control', 'no-store').json({ ok: true }))
 app.use(express.json({ limit: '200kb' }))
 
-app.use('/uploads', express.static(uploadsDir, { immutable: true, maxAge: '1y', index: false }))
+for (const dir of [uploadsDir, seedDir]) app.use('/uploads', express.static(dir, { immutable: true, maxAge: '1y', index: false }))
 app.use('/api/auth', auth)
 app.use('/api/banners', banners)
 app.use('/api/products', products)

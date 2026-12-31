@@ -1,12 +1,12 @@
 import { createHmac } from 'node:crypto'
 import type { RequestHandler } from 'express'
 import jwt from 'jsonwebtoken'
+import { readConfig } from '../config.ts'
 
 export const cookieName = 'orenza_admin'
-const secret = process.env.JWT_SECRET ?? ''
-if (secret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters. See backend/.env.example')
+const { jwtSecret, adminPassword } = readConfig()
 // The password is part of the signing key, so changing it signs everyone out.
-const key = createHmac('sha256', secret).update(process.env.ADMIN_PASSWORD ?? '').digest()
+const key = createHmac('sha256', jwtSecret).update(adminPassword).digest()
 
 export const signToken = () => jwt.sign({ role: 'admin' }, key, { algorithm: 'HS256', expiresIn: '12h' })
 

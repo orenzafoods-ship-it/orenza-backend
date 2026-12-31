@@ -3,5 +3,5 @@
     "target": "esnext", "module": "nodenext", "strict": true, "noEmit": true,
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "skipLibCheck": true, "types": ["node"]
   },
-  "include": ["src", "test", "setup.ts"]
+  "include": ["src", "test", "scripts", "setup.ts"]
 }

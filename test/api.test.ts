@@ -1,18 +1,25 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { readdirSync, rmSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { MongoMemoryServer } from 'mongodb-memory-server-core'
 
-const dir = mkdtempSync(join(tmpdir(), 'orenza-'))
-Object.assign(process.env, { DATA_DIR: dir, JWT_SECRET: 'x'.repeat(32), ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'correct-horse-1' })
-delete process.env.CLOUDINARY_URL
+Object.assign(process.env, { JWT_SECRET: 'x'.repeat(32), ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'correct-horse-1', MONGODB_URI: 'mongodb://unused/orenza' })
+for (const key of Object.keys(process.env)) if (/^(CLOUDINARY_|RENDER$)/.test(key)) delete process.env[key]
 const { app } = await import('../src/app.ts')
-const { db } = await import('../src/db/index.ts')
+const { uploadsDir } = await import('../src/middleware/upload.ts')
+const { connect, disconnect } = await import('../src/db/index.ts')
+const { seed } = await import('../src/db/seed.ts')
+// A throwaway database, never the one in MONGODB_URI.
+const mongo = await MongoMemoryServer.create()
+await connect(mongo.getUri('orenza-test'))
+assert.deepEqual(await seed(), { banners: 10, products: 3, settings: 1 })
+const files = () => { try { return readdirSync(uploadsDir) } catch { return [] } }
+const before = new Set(files())
 const server = app.listen(0)
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-after(() => { server.close(); db.close(); rmSync(dir, { recursive: true }) })
+after(async () => { server.close(); await disconnect(); await mongo.stop(); for (const f of files()) if (!before.has(f)) rmSync(join(uploadsDir, f)) })
 
 let cookie = ''
 const call = (path: string, method = 'GET', body?: unknown) =>
@@ -71,6 +78,24 @@ test('slides: either image is enough, text is optional, and the old field name s
   assert.deepEqual(await (await fetch(`${base}/api/health`)).json(), { ok: true })
 })
 
+test('ids and seeding behave as before', async () => {
+  const list = async (path: string) => (await call(`/api/${path}?all=1`)).json()
+  const [banner] = await list('banners')
+  assert.deepEqual(Object.keys(banner), ['id', 'placement', 'title', 'body', 'image', 'imageAlt', 'ctaLabel', 'ctaHref', 'sort', 'published', 'mobileImage', 'desktopImage'])
+  const [{ id, ...product }] = await list('products')
+  for (const bad of ['9999', 'abc']) assert.equal((await call(`/api/products/${bad}`, 'PUT', product)).status, 404, bad)
+  assert.equal((await call('/api/products/abc', 'DELETE')).status, 204)
+  assert.equal((await call('/api/products/order', 'PUT', [])).status, 200)
+  assert.equal((await call('/api/settings', 'PUT', {})).status, 200)
+  const made = await Promise.all([1, 2, 3].map(async (n) => (await call('/api/products', 'POST', { ...product, name: `P${n}` })).json()))
+  assert.equal(new Set(made.map((p) => p.id)).size, 3, 'creates at the same moment get different ids')
+  for (const p of made) await call(`/api/products/${p.id}`, 'DELETE')
+  const now = await list('products')
+  assert.deepEqual(await seed(), { banners: 0, products: 0, settings: 0 })
+  assert.deepEqual(await list('products'), now)
+  assert.equal((await fetch(`${base}/uploads/range.png`)).status, 200, 'starting images are served')
+})
+
 test('bad input is refused', async () => {
   const [{ id, ...b }] = await (await call('/api/banners')).json()
   for (const bad of [{ ctaHref: 'javascript:alert(1)' }, { ctaHref: '//evil.test' }, { image: 'https://evil.test/a.png' }, { placement: 'nope' }])
@@ -92,6 +117,10 @@ test('uploads are checked by content', async () => {
   const big = await upload(jpg(8 * 1024 * 1024 + 1))
   assert.deepEqual([big.status, (await big.json()).error], [400, 'Images can be up to 8 MB'])
   assert.equal((await fetch(base + (await good.json()).url)).status, 200)
+  process.env.RENDER = 'true'
+  const refused = await upload(jpg(10))
+  delete process.env.RENDER
+  assert.equal(refused.status, 503, 'never saved to a disk that is wiped')
 })
 
 test('login locks after repeated failures', async () => {

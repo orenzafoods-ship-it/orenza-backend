@@ -12,7 +12,7 @@ export const bannerSchema = z.object({
   title: line().optional(), // when empty, the slider uses heroTitle and heroBody
   body: text.optional(),
   desktopImage: image.optional(),
-  image: image.optional(), // older name for desktopImage, and the name of its database column
+  image: image.optional(), // older name for desktopImage
   mobileImage: image.optional(),
   imageAlt: line().optional(),
   ctaLabel: line(60).optional(),
