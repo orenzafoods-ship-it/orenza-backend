@@ -108,7 +108,8 @@ const products = [
   },
 ]
 
-const settings = { _id: 'site' as const, whatsapp: '', phone: '', email: '', address: '', logo: '/uploads/logo.png', sliderAuto: 'true', sliderSeconds: '3' }
+// Phone, email and address are left out, so they use the defaults in ../schema.ts.
+const settings = { _id: 'site' as const, whatsapp: '', logo: '/uploads/logo.png', sliderAuto: 'true', sliderSeconds: '3' }
 
 /** Fills only the collections that are empty, so it never overwrites edits. Returns how many documents went into each. */
 export async function seed() {

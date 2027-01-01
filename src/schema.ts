@@ -82,9 +82,9 @@ export const siteText = {
 export const settingFields: Field[] = [
   ...group('Contact & WhatsApp', [
     ['whatsapp', 'WhatsApp number', 'line', '', 'Leave empty to use the number the site was set up with. Otherwise include the country code, for example +91 98765 43210'],
-    ['phone', 'Phone', 'line', ''],
-    ['email', 'Email', 'line', ''],
-    ['address', 'Address', 'text', ''],
+    ['phone', 'Phone', 'line', '+91 90722 98727'],
+    ['email', 'Email', 'line', 'info@orenzafoods.com'],
+    ['address', 'Address', 'text', 'Mannathuparamba, Edayur, Valanchery, Malappuram - 676552'],
     ['logo', 'Logo (optional)', 'image', '/uploads/logo.png', 'Transparent PNG, for dark backgrounds'],
   ]),
   ...group('Slider', [

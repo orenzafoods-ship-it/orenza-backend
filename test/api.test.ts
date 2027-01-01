@@ -78,6 +78,11 @@ test('slides: either image is enough, text is optional, and the old field name s
   assert.deepEqual(await (await fetch(`${base}/api/health`)).json(), { ok: true })
 })
 
+test('a new site starts with the Orenza contact details', async () => {
+  const { email, phone, address } = await (await call('/api/settings')).json()
+  assert.deepEqual([email, phone, address], ['info@orenzafoods.com', '+91 90722 98727', 'Mannathuparamba, Edayur, Valanchery, Malappuram - 676552'])
+})
+
 test('ids and seeding behave as before', async () => {
   const list = async (path: string) => (await call(`/api/${path}?all=1`)).json()
   const [banner] = await list('banners')
